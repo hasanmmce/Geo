@@ -227,8 +227,13 @@ fn ensure_spatial_extension(conn: &Connection) -> Result<(), String> {
         return Ok(());
     }
 
-    conn.execute_batch("LOAD spatial;")
-        .map_err(|error| format!("Could not load DuckDB spatial extension: {error}"))
+    conn.execute_batch("LOAD spatial;").map_err(|error| {
+        format!(
+            "Could not load DuckDB spatial extension: {error}. \
+             For offline desktop deployments, install the spatial extension and set \
+             GEOLIBRE_DUCKDB_SPATIAL_EXTENSION_PATH to the local .duckdb_extension file."
+        )
+    })
 }
 
 fn trusted_spatial_extension_path() -> Result<Option<String>, String> {
@@ -390,7 +395,7 @@ fn geoparquet_crs_from_metadata(metadata: &str) -> Option<String> {
 
 fn crs_auth_code(crs: &serde_json::Value) -> Option<String> {
     let id = match crs.get("id")? {
-        serde_json::Value::Array(ids) => ids.last()?,
+        serde_json::Value::Array(ids) => ids.first()?,
         id => id,
     };
     let authority = id
@@ -479,8 +484,8 @@ fn duckdb_value_to_json(value: &Value) -> serde_json::Value {
         Value::USmallInt(value) => json_number_or_string_u128(*value as u128),
         Value::UInt(value) => json_number_or_string_u128(*value as u128),
         Value::UBigInt(value) => json_number_or_string_u128(*value as u128),
-        Value::Float(value) => json!(value),
-        Value::Double(value) => json!(value),
+        Value::Float(value) => json_finite_float(*value as f64),
+        Value::Double(value) => json_finite_float(*value),
         Value::Decimal(value) => json!(value.to_string()),
         Value::Timestamp(unit, value) => json!(format_timestamp(*unit, *value)),
         Value::Text(value) => json!(value),
@@ -531,6 +536,12 @@ fn json_number_or_string_u128(value: u128) -> serde_json::Value {
     } else {
         json!(value.to_string())
     }
+}
+
+fn json_finite_float(value: f64) -> serde_json::Value {
+    serde_json::Number::from_f64(value)
+        .map(serde_json::Value::Number)
+        .unwrap_or(serde_json::Value::Null)
 }
 
 fn format_timestamp(unit: TimeUnit, value: i64) -> String {
@@ -719,6 +730,16 @@ mod tests {
     }
 
     #[test]
+    fn non_finite_float_json_becomes_null() {
+        assert_eq!(duckdb_value_to_json(&Value::Double(f64::NAN)), json!(null));
+        assert_eq!(
+            duckdb_value_to_json(&Value::Float(f32::INFINITY)),
+            json!(null)
+        );
+        assert_eq!(duckdb_value_to_json(&Value::Double(12.5)), json!(12.5));
+    }
+
+    #[test]
     fn out_of_range_time_falls_back_to_raw_microseconds() {
         let micros = (u32::MAX as i64 + 1) * 1_000_000;
         assert_eq!(
@@ -738,6 +759,29 @@ mod tests {
                     "crs": {
                         "type": "ProjectedCRS",
                         "id": { "authority": "EPSG", "code": 3857 }
+                    }
+                }
+            }
+        }"#;
+        assert_eq!(
+            geoparquet_crs_from_metadata(metadata),
+            Some("EPSG:3857".to_string())
+        );
+    }
+
+    #[test]
+    fn geoparquet_crs_prefers_first_array_identifier() {
+        let metadata = r#"{
+            "version": "1.1.0",
+            "primary_column": "geom",
+            "columns": {
+                "geom": {
+                    "encoding": "WKB",
+                    "crs": {
+                        "id": [
+                            { "authority": "EPSG", "code": 3857 },
+                            { "authority": "IGNF", "code": "IGNF:LAMB93" }
+                        ]
                     }
                 }
             }
