@@ -211,6 +211,8 @@ fn load_native_vector_file_blocking(
 fn open_native_duckdb() -> Result<Connection, String> {
     let conn = Connection::open_in_memory()
         .map_err(|error| format!("Could not open native DuckDB: {error}"))?;
+    conn.execute_batch("SET autoinstall_known_extensions = false;")
+        .map_err(|error| format!("Could not disable DuckDB extension autoinstall: {error}"))?;
     ensure_spatial_extension(&conn)?;
     Ok(conn)
 }
