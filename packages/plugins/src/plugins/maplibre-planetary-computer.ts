@@ -136,6 +136,9 @@ async function ensurePlanetaryComputerControl(
     PlanetaryComputerControlClass
   );
 
+  // hiddenOnMount only controls the initial mount. Already-mounted controls
+  // are shown by openStandalonePlanetaryComputerControl when the user opens
+  // the panel from the Processing menu.
   if (!planetaryComputerControlMounted) {
     const added = app.addMapControl(
       planetaryComputerControl,
@@ -149,7 +152,9 @@ async function ensurePlanetaryComputerControl(
     if (options.hiddenOnMount ?? true) {
       hidePlanetaryComputerControl(planetaryComputerControl);
     }
-    wirePlanetaryComputerCloseButton(planetaryComputerControl);
+    setTimeout(() => {
+      wirePlanetaryComputerCloseButton(planetaryComputerControl);
+    }, 0);
   }
 
   return planetaryComputerControl;
@@ -526,20 +531,25 @@ function registerRestoredPlanetaryComputerLayer(
     });
   }
 
-  map.addLayer(
-    {
-      id: layer.id,
-      type: "raster",
-      source: sourceId,
-      layout: {
-        visibility: layer.visible ? "visible" : "none",
+  try {
+    map.addLayer(
+      {
+        id: layer.id,
+        type: "raster",
+        source: sourceId,
+        layout: {
+          visibility: layer.visible ? "visible" : "none",
+        },
+        paint: {
+          "raster-opacity": layer.opacity,
+        },
       },
-      paint: {
-        "raster-opacity": layer.opacity,
-      },
-    },
-    nextRenderedStoreLayerId(map, layer.id)
-  );
+      nextRenderedStoreLayerId(map, layer.id)
+    );
+  } catch (error) {
+    if (map.getSource(sourceId)) map.removeSource(sourceId);
+    throw error;
+  }
 
   const activeLayer: ActiveLayer = {
     id: layer.id,
