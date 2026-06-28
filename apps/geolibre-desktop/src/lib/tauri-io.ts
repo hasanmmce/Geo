@@ -869,14 +869,7 @@ export async function readVectorFileWithSidecars(
     return {
       file,
       companionFiles,
-      nativeData: await tryLoadPickedNativeVectorPath(path, {
-        onLargeDataset: ({ name, featureCount }) => {
-          console.warn(
-            `[GeoLibre] Skipping native vector restore for "${name}" because it contains ${featureCount.toLocaleString()} features; re-add the file to confirm loading it as GeoJSON.`,
-          );
-          return false;
-        },
-      }),
+      nativeData: await tryLoadPickedNativeVectorPath(path, {}),
     };
   } catch (error) {
     console.warn(`Could not read local vector file "${path}".`, error);

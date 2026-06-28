@@ -117,18 +117,27 @@ fn vector_extension(path: &str) -> String {
 fn has_duckdb_glob_metacharacter(path: &str) -> bool {
     path.contains('*')
         || path.contains('?')
-        || (has_duckdb_bracket_glob(path) && !Path::new(path).is_file())
+        || ((has_duckdb_bracket_glob(path) || has_duckdb_brace_glob(path))
+            && !Path::new(path).is_file())
 }
 
 fn has_duckdb_bracket_glob(path: &str) -> bool {
+    has_duckdb_pair_glob(path, b'[', b']')
+}
+
+fn has_duckdb_brace_glob(path: &str) -> bool {
+    has_duckdb_pair_glob(path, b'{', b'}')
+}
+
+fn has_duckdb_pair_glob(path: &str, open: u8, close: u8) -> bool {
     let bytes = path.as_bytes();
     for (index, byte) in bytes.iter().enumerate() {
-        if *byte != b'[' {
+        if *byte != open {
             continue;
         }
         if bytes[index + 1..]
             .iter()
-            .position(|candidate| *candidate == b']')
+            .position(|candidate| *candidate == close)
             .is_some_and(|closing_index| closing_index > 0)
         {
             return true;
@@ -652,16 +661,25 @@ mod tests {
         let error = native_options(bracket_pattern, None, None)
             .expect_err("bracket glob should be rejected");
         assert!(error.contains("glob paths are not allowed"));
-    }
 
-    #[test]
-    fn native_options_allows_literal_brackets_in_existing_paths() {
-        let path = format!(
-            "{}/geolibre-native-duckdb-[literal]-{}.parquet",
+        let brace_pattern = format!(
+            "{}/geolibre-native-duckdb-{{a,b}}-{}.parquet",
             std::env::temp_dir().display(),
             std::process::id()
         );
-        std::fs::write(&path, []).expect("create literal bracket file");
+        let error =
+            native_options(brace_pattern, None, None).expect_err("brace glob should be rejected");
+        assert!(error.contains("glob paths are not allowed"));
+    }
+
+    #[test]
+    fn native_options_allows_literal_glob_characters_in_existing_paths() {
+        let path = format!(
+            "{}/geolibre-native-duckdb-[literal]-{{literal}}-{}.parquet",
+            std::env::temp_dir().display(),
+            std::process::id()
+        );
+        std::fs::write(&path, []).expect("create literal glob character file");
         let options = native_options(path.clone(), None, None).expect("native options");
         assert_eq!(options.path, path);
         let _ = std::fs::remove_file(path);
